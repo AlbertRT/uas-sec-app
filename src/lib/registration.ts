@@ -15,7 +15,7 @@ export type FieldErrors = Partial<Record<keyof RegistrationData, string>>;
 export const NIK_RE = /^\d{16}$/;
 export const PHONE_RE = /^08\d{8,11}$/;
 export const OTP_RE = /^\d{6}$/;
-const NAME_RE = /^[\p{L}\s.'-]{3,100}$/u;
+export const NAME_RE = /^[\p{L}\s.'-]{3,100}$/u;
 
 export const emptyRegistration: RegistrationData = {
     fullName: "", nik: "", kk: "", phone: "", city: "", district: "", village: "",
@@ -42,3 +42,13 @@ export const validateAll = (d: RegistrationData): FieldErrors => ({
     ...validatePersonal(d),
     ...validateContact(d),
 });
+
+export type RecipientEdit = Pick<RegistrationData, "fullName" | "phone" | "city" | "district" | "village">;
+
+/** Validasi data pendaftar yang boleh diedit admin (NIK dan KK tidak ikut). */
+export function validateRecipientEdit(d: RecipientEdit): FieldErrors {
+    return {
+        ...(NAME_RE.test(d.fullName.trim()) ? {} : { fullName: "Isi nama lengkap." }),
+        ...validateContact({ ...emptyRegistration, ...d }),
+    };
+}

@@ -17,7 +17,7 @@ const stepStyle: Record<StepState, string> = {
     todo: "text-muted-foreground before:bg-border after:bg-border",
 };
 
-export function Hero() {
+export function Hero({ loggedIn = false }: { loggedIn?: boolean }) {
     return (
         <section className="px-[22px] pt-14 text-center md:pt-[88px]">
             <h1 className="mx-auto max-w-[12ch] text-[clamp(44px,8.4vw,88px)] font-bold leading-[1.05] tracking-[-0.03em]">
@@ -28,7 +28,9 @@ export function Hero() {
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-[22px]">
                 <Button asChild size="lg" className="h-11 rounded-full px-6 text-[17px] font-normal">
-                    <Link href="/masuk">Masuk dengan NIK</Link>
+                    <Link href={loggedIn ? "/pendaftar" : "/masuk"}>
+                        {loggedIn ? "Lihat status pendaftaran" : "Masuk dengan NIK"}
+                    </Link>
                 </Button>
                 <Button asChild variant="link" className="text-[17px] font-normal text-primary">
                     <Link href="#cara">Lihat cara kerjanya ›</Link>

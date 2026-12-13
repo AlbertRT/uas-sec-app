@@ -5,13 +5,17 @@ import { HowItWorks } from "@/components/home/how-it-works";
 import { Register } from "@/components/home/register";
 import { Faq } from "@/components/home/faq";
 import { FinalCta, Footer } from "@/components/home/footer";
+import { getSessionInfo } from "@/lib/session";
 
-export default function HomePage() {
+export default async function HomePage() {
+    const session = await getSessionInfo();
+    const loggedIn = !!session?.hasRegistration;
+
     return (
         <>
-            <Navbar />
+            <Navbar loggedIn={loggedIn} />
             <main id="top">
-                <Hero />
+                <Hero loggedIn={loggedIn} />
                 <Features />
                 <HowItWorks />
                 <Register />

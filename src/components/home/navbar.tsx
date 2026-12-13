@@ -8,7 +8,10 @@ const links = [
     { href: "#bantuan", label: "Bantuan" },
 ];
 
-export function Navbar() {
+export function Navbar({ loggedIn = false }: { loggedIn?: boolean }) {
+    // Yang sudah punya pendaftaran tidak perlu link "Daftar".
+    const visible = links.filter((l) => !(loggedIn && l.href === "#daftar"));
+
     return (
         <header className="sticky top-0 z-40 border-b border-border/50 bg-background/80 backdrop-blur-xl backdrop-saturate-150">
             <div className="mx-auto flex h-12 max-w-[980px] items-center gap-8 px-[22px]">
@@ -16,7 +19,7 @@ export function Navbar() {
                     Bansos Kita
                 </Link>
                 <ul className="ml-auto hidden gap-7 text-xs text-muted-foreground md:flex">
-                    {links.map((l) => (
+                    {visible.map((l) => (
                         <li key={l.href}>
                             <Link href={l.href} className="hover:text-foreground">
                                 {l.label}
@@ -25,7 +28,7 @@ export function Navbar() {
                     ))}
                 </ul>
                 <Button asChild variant="link" size="sm" className="ml-auto h-auto p-0 text-xs md:ml-0">
-                    <Link href="/masuk">Masuk</Link>
+                    {loggedIn ? <Link href="/pendaftar">Status pendaftaran</Link> : <Link href="/masuk">Masuk</Link>}
                 </Button>
             </div>
         </header>

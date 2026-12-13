@@ -80,7 +80,7 @@ export function RegisterFlow() {
             if (res.devCode) {
                 toast("Kode verifikasi", {
                     description: `Kode Anda: ${res.devCode}. Berlaku 5 menit.`,
-                    duration: 5000,
+                    duration: 10000,
 
                 });
             }

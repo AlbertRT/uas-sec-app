@@ -1,8 +1,8 @@
-import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import bcrypt from "bcryptjs";
 import { getSecurityMode } from "./security-mode";
 
-const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, keylen: number) => Promise<Buffer>;
+const BCRYPT_COST = 12;
 
 function pepper(): string {
     const p = process.env.IDENTIFIER_PEPPER;
@@ -14,7 +14,8 @@ const hmac = (message: string) => createHmac("sha256", pepper()).update(message)
 /**
  * NIK / nomor KK.
  * secure     : HMAC-SHA256 dengan pepper rahasia. Deterministik, jadi tetap bisa dicari
- *              (WHERE nik = ...), tapi tidak bisa dibalik dan tidak bisa ditebak tanpa pepper.
+ *              (WHERE nik = ...). bcrypt tidak bisa dipakai di sini karena salt acaknya
+ *              membuat hash NIK yang sama selalu berbeda, sehingga tidak bisa di-query.
  * vulnerable : disimpan apa adanya.
  */
 export async function protectId(value: string, kind: "nik" | "kk"): Promise<string> {
@@ -32,16 +33,10 @@ export function safeEqual(a: string, b: string): boolean {
     return A.length === B.length && timingSafeEqual(A, B);
 }
 
-/** Password admin: scrypt + salt acak, di kedua mode. */
-export async function hashPassword(password: string): Promise<string> {
-    const salt = randomBytes(16);
-    const key = await scryptAsync(password, salt, 64);
-    return `scrypt$${salt.toString("hex")}$${key.toString("hex")}`;
-}
+/** Password admin: bcrypt (salt acak ikut tersimpan di dalam hash), di kedua mode. */
+export const hashPassword = (password: string) => bcrypt.hash(password, BCRYPT_COST);
 
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-    const [scheme, saltHex, keyHex] = stored.split("$");
-    if (scheme !== "scrypt" || !saltHex || !keyHex) return false;
-    const key = await scryptAsync(password, Buffer.from(saltHex, "hex"), 64);
-    return safeEqual(key.toString("hex"), keyHex);
+    if (!/^\$2[aby]\$/.test(stored)) return false; // bukan hash bcrypt (misalnya hash scrypt lama)
+    return bcrypt.compare(password, stored);
 }

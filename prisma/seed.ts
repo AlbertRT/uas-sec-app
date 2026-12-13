@@ -3,10 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/crypto";
 
 async function main() {
+    const adminHash = await hashPassword("admin123");
+
     await prisma.user.upsert({
         where: { userId: "admin" },
-        update: {}, // jangan menimpa kalau admin sudah ada
-        create: { userId: "admin", password: await hashPassword("admin123"), role: "ADMIN" },
+        // Menimpa password admin tiap seed dijalankan, supaya hash lama (scrypt) diganti bcrypt.
+        update: { password: adminHash },
+        create: { userId: "admin", password: adminHash, role: "ADMIN" },
     });
 
     await prisma.setting.upsert({
