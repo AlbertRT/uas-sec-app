@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { prisma } from "./prisma";
+import { isVulnerable } from "./security-mode";
 
 const COOKIE = "session";
 const TTL_SECONDS = 60 * 60 * 8; // 8 jam
@@ -12,8 +13,14 @@ function secret(): string {
 }
 const sign = (payload: string) => createHmac("sha256", secret()).update(payload).digest("base64url");
 
-/** Cookie berisi {uid, exp} yang ditandatangani HMAC: tidak bisa diubah tanpa SESSION_SECRET. */
 export async function createSession(userId: string) {
+    if (await isVulnerable()) {
+        // A07 + A02 (vulnerable): cookie = user id polos, tanpa tanda tangan, tanpa HttpOnly/SameSite/kedaluwarsa.
+        (await cookies()).set(COOKIE, userId, { path: "/" });
+        return;
+    }
+
+    // secure: {uid, exp} ditandatangani HMAC, tidak bisa diubah tanpa SESSION_SECRET.
     const payload = Buffer.from(
         JSON.stringify({ uid: userId, exp: Math.floor(Date.now() / 1000) + TTL_SECONDS }),
     ).toString("base64url");
@@ -34,6 +41,10 @@ export async function destroySession() {
 async function readSessionUserId(): Promise<string | null> {
     const raw = (await cookies()).get(COOKIE)?.value;
     if (!raw) return null;
+
+    // A07 (vulnerable): cookie tanpa tanda tangan diterima begitu saja sebagai user id.
+    if (!raw.includes(".") && (await isVulnerable())) return raw;
+
     const [payload, sig] = raw.split(".");
     if (!payload || !sig) return null;
 
@@ -75,9 +86,6 @@ export async function getSessionInfo() {
 export async function getCurrentAdmin() {
     const uid = await readSessionUserId();
     if (!uid) return null;
-    const user = await prisma.user.findUnique({
-        where: { id: uid },
-        select: { id: true, userId: true, role: true },
-    });
+    const user = await prisma.user.findUnique({ where: { id: uid }, select: { id: true, userId: true, role: true } });
     return user?.role === "ADMIN" ? user : null;
 }

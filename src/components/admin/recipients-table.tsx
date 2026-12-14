@@ -10,7 +10,7 @@ import type { RecipientRow } from "@/lib/admin-types";
 
 const STATUSES: Status[] = ["DALAM_PENGECEKAN", "DIPROSES", "DITERIMA", "DITOLAK"];
 
-export function RecipientsTable({ recipients }: { recipients: RecipientRow[] }) {
+export function RecipientsTable({ recipients, unsafeHtml = false }: { recipients: RecipientRow[]; unsafeHtml?: boolean }) {
     const [q, setQ] = useState("");
     const [status, setStatus] = useState<Status | "ALL">("ALL");
 
@@ -68,7 +68,12 @@ export function RecipientsTable({ recipients }: { recipients: RecipientRow[] }) 
                             rows.map((r) => (
                                 <TableRow key={r.id}>
                                     <TableCell className="py-4 pl-5">
-                                        <div className="font-medium">{r.fullName}</div>
+                                        {unsafeHtml ? (
+                                            // A05 (vulnerable): nama dirender sebagai HTML mentah (stored XSS).
+                                            <div className="font-medium" dangerouslySetInnerHTML={{ __html: r.fullName }} />
+                                        ) : (
+                                            <div className="font-medium">{r.fullName}</div>
+                                        )}
                                         <div className="text-xs text-muted-foreground">Daftar {formatShortDate(new Date(r.createdAt))}</div>
                                     </TableCell>
                                     <TableCell>

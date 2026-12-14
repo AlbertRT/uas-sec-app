@@ -45,7 +45,7 @@ function Field({
     );
 }
 
-export function RegisterFlow() {
+export function RegisterFlow({ lenientValidation = false }: { lenientValidation?: boolean }) {
     const [step, setStep] = useState<Step>("personal");
     const [data, setData] = useState<RegistrationData>(emptyRegistration);
     const [errors, setErrors] = useState<FieldErrors>({});
@@ -80,8 +80,7 @@ export function RegisterFlow() {
             if (res.devCode) {
                 toast("Kode verifikasi", {
                     description: `Kode Anda: ${res.devCode}. Berlaku 5 menit.`,
-                    duration: 10000,
-
+                    duration: 20000,
                 });
             }
             setCooldown(RESEND_SECONDS);
@@ -103,14 +102,14 @@ export function RegisterFlow() {
 
     function nextFromPersonal(e: React.FormEvent) {
         e.preventDefault();
-        const errs = validatePersonal(data);
+        const errs = lenientValidation ? {} : validatePersonal(data);
         setErrors(errs);
         if (Object.keys(errs).length === 0) setStep("contact");
     }
 
     function nextFromContact(e: React.FormEvent) {
         e.preventDefault();
-        const errs = validateContact(data);
+        const errs = lenientValidation ? {} : validateContact(data);
         setErrors(errs);
         setConsentError(!consent);
         if (Object.keys(errs).length === 0 && consent && !pending) sendCode();

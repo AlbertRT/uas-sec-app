@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
     AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -12,20 +13,24 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
+import { changeOtpDelivery, changeSecurityMode } from "@/app/admin/actions/actions";
 
 type Mode = "secure" | "vulnerable";
 type OtpDelivery = "screen" | "sms";
 
-function OptionCard({ value, selected, title, children }: { value: string; selected: boolean; title: string; children: React.ReactNode }) {
+function OptionCard({
+                        value, selected, title, disabled, children,
+                    }: { value: string; selected: boolean; title: string; disabled?: boolean; children: React.ReactNode }) {
     return (
         <Label
             htmlFor={`opt-${value}`}
             className={cn(
-                "flex cursor-pointer items-start gap-3 rounded-2xl border bg-card p-4 font-normal",
+                "flex items-start gap-3 rounded-2xl border bg-card p-4 font-normal",
+                disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                 selected ? "border-primary ring-1 ring-primary" : "border-border",
             )}
         >
-            <RadioGroupItem id={`opt-${value}`} value={value} className="mt-1" />
+            <RadioGroupItem id={`opt-${value}`} value={value} disabled={disabled} className="mt-1" />
             <span>
         <span className="block text-base font-semibold">{title}</span>
         <span className="mt-1 block text-sm leading-snug text-muted-foreground">{children}</span>
@@ -34,22 +39,39 @@ function OptionCard({ value, selected, title, children }: { value: string; selec
     );
 }
 
-export function SettingsPanel() {
-    // TODO: nilai awal dari DB (getSecurityMode + setting otp_delivery)
-    const [appliedMode, setAppliedMode] = useState<Mode>("secure");
-    const [mode, setMode] = useState<Mode>("secure");
-    const [appliedOtp, setAppliedOtp] = useState<OtpDelivery>("screen");
-    const [otp, setOtp] = useState<OtpDelivery>("screen");
+export function SettingsPanel({
+                                  initialMode, initialOtp, allowVulnerable,
+                              }: { initialMode: Mode; initialOtp: OtpDelivery; allowVulnerable: boolean }) {
+    const router = useRouter();
+    const [appliedMode, setAppliedMode] = useState<Mode>(initialMode);
+    const [mode, setMode] = useState<Mode>(initialMode);
+    const [appliedOtp, setAppliedOtp] = useState<OtpDelivery>(initialOtp);
+    const [otp, setOtp] = useState<OtpDelivery>(initialOtp);
+    const [pending, startTransition] = useTransition();
 
     function applyMode() {
-        // TODO: server action setSecurityMode(mode) + hapus data pendaftar + revalidatePath("/", "layout")
-        setAppliedMode(mode);
-        toast.success(`Mode ${mode} diterapkan`, { description: "Data contoh, belum tersambung ke database." });
+        startTransition(async () => {
+            const res = await changeSecurityMode(mode);
+            if (!res.ok) {
+                toast.error("Gagal mengganti mode", { description: res.error });
+                return;
+            }
+            setAppliedMode(mode);
+            toast.success(`Mode ${mode} diterapkan`, { description: "Data pendaftar lama sudah dihapus." });
+            router.refresh();
+        });
     }
+
     function saveOtp() {
-        // TODO: server action setOtpDelivery(otp)
-        setAppliedOtp(otp);
-        toast.success("Pengaturan OTP disimpan", { description: "Data contoh, belum tersambung ke database." });
+        startTransition(async () => {
+            const res = await changeOtpDelivery(otp);
+            if (!res.ok) {
+                toast.error("Gagal menyimpan", { description: res.error });
+                return;
+            }
+            setAppliedOtp(otp);
+            toast.success("Pengaturan OTP disimpan");
+        });
     }
 
     return (
@@ -65,26 +87,30 @@ export function SettingsPanel() {
 
                 <RadioGroup value={mode} onValueChange={(v) => setMode(v as Mode)} className="mt-5 grid gap-3">
                     <OptionCard value="secure" selected={mode === "secure"} title="Secure (default)">
-                        NIK, nomor KK, dan OTP disimpan sebagai hash. Validasi di server, batas percobaan OTP, dan pesan error seragam aktif.
+                        NIK, nomor KK, dan OTP disimpan sebagai hash. Validasi di server, otorisasi, batas percobaan, audit log, dan pesan error yang aman aktif.
                     </OptionCard>
-                    <OptionCard value="vulnerable" selected={mode === "vulnerable"} title="Vulnerable">
-                        NIK, nomor KK, dan OTP disimpan apa adanya, tanpa kontrol keamanan tambahan. Hanya untuk demo di lingkungan lab.
+                    <OptionCard value="vulnerable" selected={mode === "vulnerable"} title="Vulnerable" disabled={!allowVulnerable}>
+                        Kerentanan OWASP sengaja diaktifkan untuk demo (lihat katalog di bawah). Hanya untuk lab dengan data contoh.
                     </OptionCard>
                 </RadioGroup>
 
+                {!allowVulnerable && (
+                    <p className="mt-4 text-sm text-muted-foreground">
+                        Mode vulnerable dimatikan di server. Set <code className="rounded bg-background px-1.5 py-0.5 text-xs">ALLOW_VULNERABLE_MODE=true</code> di .env dan restart untuk mengaktifkannya.
+                    </p>
+                )}
                 {mode === "vulnerable" && (
                     <p role="note" className="mt-4 rounded-2xl bg-destructive/10 p-4 text-sm text-destructive">
-                        Jangan gunakan data asli di mode ini dan jangan jalankan di server yang bisa diakses publik.
+                        Jangan gunakan data asli di mode ini, jangan buka ke jaringan publik, dan pakai database khusus lab.
                     </p>
                 )}
                 <p className="mt-4 text-sm text-muted-foreground">
-                    Mengganti mode menghapus semua data pendaftar, karena data yang tersimpan di satu mode tidak bisa dibaca di mode lain.
-                    Mode vulnerable hanya bisa dipilih jika <code className="rounded bg-background px-1.5 py-0.5 text-xs">ALLOW_VULNERABLE_MODE=true</code> di server.
+                    Mengganti mode menghapus semua data pendaftar, karena data yang tersimpan di satu mode (hash atau plaintext) tidak bisa dibaca di mode lain. Akun admin tetap ada.
                 </p>
 
                 <AlertDialog>
                     <AlertDialogTrigger asChild>
-                        <Button className="mt-5 rounded-full px-6" disabled={mode === appliedMode}>Terapkan mode</Button>
+                        <Button className="mt-5 rounded-full px-6" disabled={mode === appliedMode || pending}>Terapkan mode</Button>
                     </AlertDialogTrigger>
                     <AlertDialogContent>
                         <AlertDialogHeader>
@@ -110,11 +136,11 @@ export function SettingsPanel() {
                         Kode muncul sebagai notifikasi di layar /daftar dan /masuk. Cocok untuk pengembangan dan demo.
                     </OptionCard>
                     <OptionCard value="sms" selected={otp === "sms"} title="Kirim lewat SMS">
-                        Kode dikirim ke nomor ponsel pendaftar. Belum tersedia: perlu penyedia SMS yang disambungkan lebih dulu.
+                        Belum ada penyedia SMS yang tersambung, jadi kode tidak akan sampai ke pengguna.
                     </OptionCard>
                 </RadioGroup>
 
-                <Button className="mt-5 rounded-full px-6" disabled={otp === appliedOtp} onClick={saveOtp}>
+                <Button className="mt-5 rounded-full px-6" disabled={otp === appliedOtp || pending} onClick={saveOtp}>
                     Simpan
                 </Button>
             </Card>

@@ -1,9 +1,15 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { RecipientsTable } from "@/components/admin/recipients-table";
 import { requireAdminPage } from "@/lib/admin-auth";
 import { getRecipientRows, getStatusCounts } from "@/lib/admin-data";
+import { toClientError } from "@/lib/errors";
+import { isVulnerable } from "@/lib/security-mode";
 import { statusLabel, type Status } from "@/lib/labels";
+import type { RecipientRow } from "@/lib/admin-types";
 
 export const metadata: Metadata = { title: "Dashboard – Admin Bansos Kita" };
 
@@ -18,9 +24,20 @@ function Stat({ label, value, className }: { label: string; value: number; class
     );
 }
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
     await requireAdminPage();
-    const [counts, rows] = await Promise.all([getStatusCounts(), getRecipientRows()]);
+    const { q } = await searchParams;
+    const vulnerable = await isVulnerable();
+    const counts = await getStatusCounts();
+
+    let rows: RecipientRow[] = [];
+    let searchError: string | null = null;
+    try {
+        rows = await getRecipientRows(q);
+    } catch (e) {
+        // A10: di mode vulnerable teks error database (termasuk potongan SQL) tampil di sini.
+        searchError = (await toClientError(e, "Pencarian gagal")).error;
+    }
 
     return (
         <>
@@ -36,7 +53,30 @@ export default async function DashboardPage() {
 
             <section className="mt-12">
                 <h2 className="mb-4 text-[28px] font-bold tracking-[-0.025em]">Semua pendaftar</h2>
-                <RecipientsTable recipients={rows} />
+
+                <form method="get" className="mb-4 flex gap-3">
+                    <Input
+                        name="q"
+                        defaultValue={q ?? ""}
+                        placeholder="Cari nama atau desa di database"
+                        aria-label="Cari di database"
+                        className="h-11 rounded-full px-4 sm:max-w-sm"
+                    />
+                    <Button type="submit" variant="outline" className="h-11 rounded-full px-5">Cari</Button>
+                    {q && (
+                        <Button asChild variant="ghost" className="h-11 rounded-full">
+                            <Link href="/admin/dashboard">Reset</Link>
+                        </Button>
+                    )}
+                </form>
+
+                {searchError && (
+                    <pre role="alert" className="mb-4 overflow-x-auto whitespace-pre-wrap rounded-2xl bg-destructive/10 p-4 text-xs text-destructive">
+            {searchError}
+          </pre>
+                )}
+
+                <RecipientsTable recipients={rows} unsafeHtml={vulnerable} />
             </section>
         </>
     );

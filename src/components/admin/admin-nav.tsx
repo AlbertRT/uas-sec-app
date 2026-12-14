@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 const items = [
     { href: "/admin/dashboard", label: "Dashboard", exact: true },
     { href: "/admin/dashboard/bantuan", label: "Bantuan", exact: false },
+    { href: "/admin/logs", label: "Log", exact: false },
     { href: "/admin/settings", label: "Pengaturan", exact: false },
 ];
 
