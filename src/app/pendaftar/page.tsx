@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { StatusTimeline } from "@/components/pendaftar/status-timeline";
 import { getCurrentUser } from "@/lib/session";
 import { aidLabel, formatDate, statusLabel, type Status } from "@/lib/labels";
+import { hasAid } from "@/lib/status-flow";
 import { logout } from "./actions/actions";
 
 export const metadata: Metadata = { title: "Status pendaftaran – Bansos Kita" };
@@ -20,8 +21,8 @@ const badgeClass: Record<Status, string> = {
 
 const summary: Record<Status, string> = {
     DALAM_PENGECEKAN: "Petugas sedang memeriksa data Anda. Belum ada yang perlu Anda lakukan.",
-    DIPROSES: "Data Anda sedang diproses oleh petugas.",
-    DITERIMA: "Pendaftaran Anda disetujui.",
+    DIPROSES: "Pendaftaran Anda disetujui dan bantuan Anda sedang diproses.",
+    DITERIMA: "Pendaftaran Anda disetujui. Petugas akan memproses bantuan Anda.",
     DITOLAK: "Pendaftaran Anda belum dapat diterima. Hubungi pendamping program atau kantor desa untuk informasi lebih lanjut.",
 };
 
@@ -62,7 +63,7 @@ export default async function PendaftarPage() {
                     </div>
                 </Card>
 
-                {status === "DITERIMA" && (
+                {hasAid(status) && (
                     <section className="mt-12" aria-labelledby="bantuan">
                         <h2 id="bantuan" className="text-[28px] font-bold tracking-[-0.025em]">
                             Bantuan Anda

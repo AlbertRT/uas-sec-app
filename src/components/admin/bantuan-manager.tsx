@@ -20,9 +20,9 @@ import { aidLabel, formatShortDate, statusLabel, type AidKind, type Status } fro
 import type { AidEntry, RecipientRow } from "@/lib/admin-types";
 import { validateRecipientEdit, type FieldErrors, type RecipientEdit } from "@/lib/registration";
 import { updateRecipient } from "@/app/admin/actions/actions";
+import { STATUS_ORDER, allowedStatuses, hasAid, isDataLocked } from "@/lib/status-flow";
 
 const AID_KINDS: AidKind[] = ["TUNAI", "SEMBAKO", "BEASISWA", "LAINNYA"];
-const STATUSES: Status[] = ["DALAM_PENGECEKAN", "DIPROSES", "DITERIMA", "DITOLAK"];
 
 type AidForm = { queueNumber: string; pickupDate: string; pickupLocation: string; description: string };
 
@@ -97,13 +97,13 @@ export function BantuanManager({ initial }: { initial: RecipientRow[] }) {
                                     <TableCell>
                                         <div className="flex items-center gap-1.5">
                                             <StatusBadge status={r.status} />
-                                            {r.status === "DITERIMA" && <Lock className="size-3.5 text-muted-foreground" aria-label="Status terkunci" />}
+                                            {isDataLocked(r.status) && <Lock className="size-3.5 text-muted-foreground" aria-label="Data terkunci" />}
                                         </div>
                                     </TableCell>
                                     <TableCell><AidBadges aids={r.aids} /></TableCell>
                                     <TableCell className="pr-5 text-right">
                                         <Button variant="outline" size="sm" className="rounded-full" onClick={() => setEditingId(r.id)}>
-                                            Kelola
+                                            {allowedStatuses(r.status).length === 1 ? "Lihat" : "Kelola"}
                                         </Button>
                                     </TableCell>
                                 </TableRow>
@@ -144,7 +144,9 @@ function EditForm({
     onSave: (r: RecipientRow) => Promise<void>;
     onCancel: () => void;
 }) {
-    const locked = recipient.status === "DITERIMA"; // status final, tidak bisa diubah lagi
+    const allowed = allowedStatuses(recipient.status); // tetap atau naik satu tahap
+    const final = allowed.length === 1; // status final (Ditolak / Diproses): tidak ada pilihan lain
+    const dataLocked = isDataLocked(recipient.status); // data & bantuan tidak bisa diubah lagi
     const [status, setStatus] = useState<Status>(recipient.status);
     const [person, setPerson] = useState<RecipientEdit>({
         fullName: recipient.fullName,
@@ -166,8 +168,8 @@ function EditForm({
             ]),
         ),
     );
-    const canAid = status === "DITERIMA";
-    const becomingAccepted = status === "DITERIMA" && !locked;
+    const canAid = hasAid(status);
+    const changing = status !== recipient.status; // setiap perubahan status tidak bisa dibatalkan
 
     function setField(field: keyof RecipientEdit, value: string) {
         setPerson((p) => ({ ...p, [field]: value }));
@@ -237,8 +239,8 @@ function EditForm({
         e.preventDefault();
         const d = buildDraft();
         if (!d) return;
-        if (becomingAccepted) {
-            setDraft(d); // minta konfirmasi dulu: setelah Diterima, status tidak bisa diubah
+        if (changing) {
+            setDraft(d); // perubahan status tidak bisa dibatalkan, minta konfirmasi dulu
             setConfirmOpen(true);
             return;
         }
@@ -255,7 +257,18 @@ function EditForm({
             </SheetHeader>
 
             <div className="flex-1 space-y-6 px-4 pb-4">
-                <fieldset className="grid gap-3 sm:grid-cols-2">
+                {dataLocked && (
+                    <p role="note" className="flex items-start gap-2 rounded-2xl bg-muted p-4 text-sm">
+                        <Lock className="mt-0.5 size-4 flex-none" aria-hidden="true" />
+                        <span>
+              {recipient.status === "DITERIMA"
+                  ? "Data pendaftar dan bantuan sudah terkunci. Satu-satunya perubahan yang masih bisa dilakukan adalah menaikkan status ke Diproses."
+                  : "Pendaftaran ini sudah final dan tidak bisa diubah lagi."}
+            </span>
+                    </p>
+                )}
+
+                <fieldset disabled={dataLocked} className="grid gap-3 disabled:opacity-60 sm:grid-cols-2">
                     <legend className="mb-3 text-sm font-medium">Data pendaftar</legend>
                     <F label="Nama lengkap" htmlFor="fullName" error={errors.fullName} className="sm:col-span-2">
                         <Input id="fullName" value={person.fullName} onChange={(e) => setField("fullName", e.target.value)} autoComplete="off" className="h-11 rounded-xl" />
@@ -275,34 +288,32 @@ function EditForm({
                 </fieldset>
 
                 <F label="Status pendaftaran" htmlFor="status">
-                    <Select value={status} disabled={locked} onValueChange={(v) => { setStatus(v as Status); setError(null); }}>
+                    <Select value={status} disabled={final} onValueChange={(v) => { setStatus(v as Status); setError(null); }}>
                         <SelectTrigger id="status" className="h-12 w-full rounded-2xl px-4">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                            {STATUSES.map((s) => (
-                                <SelectItem key={s} value={s}>{statusLabel[s]}</SelectItem>
+                            {STATUS_ORDER.map((s) => (
+                                <SelectItem key={s} value={s} disabled={!allowed.includes(s)}>{statusLabel[s]}</SelectItem>
                             ))}
                         </SelectContent>
                     </Select>
-                    <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted-foreground">
-                        {locked ? (
-                            <>
-                                <Lock className="size-3.5 flex-none" aria-hidden="true" />
-                                Status Diterima sudah final dan tidak bisa diubah lagi.
-                            </>
-                        ) : (
-                            "Setelah disimpan sebagai Diterima, status tidak bisa diubah lagi."
-                        )}
+                    <p className="mt-1.5 flex items-start gap-1.5 text-sm text-muted-foreground">
+                        {final && <Lock className="mt-0.5 size-3.5 flex-none" aria-hidden="true" />}
+                        <span>
+              {final
+                  ? "Status ini sudah final dan tidak bisa diubah lagi."
+                  : "Urutan tahap: Dalam pengecekan, Diterima, lalu Diproses. Ditolak setara dengan Dalam pengecekan. Status hanya bisa naik, tidak bisa kembali."}
+            </span>
                     </p>
                 </F>
 
-                <fieldset disabled={!canAid} className="space-y-3 disabled:opacity-50">
+                <fieldset disabled={dataLocked || !canAid} className="space-y-3 disabled:opacity-50">
                     <legend className="text-sm font-medium">Bantuan yang boleh diambil</legend>
                     <p className="text-sm text-muted-foreground">
                         {canAid
                             ? "Pilih bantuan, lalu isi nomor urut dan jadwal ambil."
-                            : "Ubah status ke Diterima untuk memilih bantuan. Jika status bukan Diterima, bantuan dilepas saat disimpan."}
+                            : "Bantuan bisa dipilih setelah status Diterima atau Diproses. Pada status lain, bantuan dilepas saat disimpan."}
                     </p>
                     {AID_KINDS.map((type) => {
                         const f = aids[type];
@@ -340,7 +351,7 @@ function EditForm({
 
             <SheetFooter className="flex-row justify-end gap-3 border-t border-border">
                 <Button type="button" variant="ghost" className="rounded-full" onClick={onCancel}>Batal</Button>
-                <Button type="submit" disabled={saving} className="rounded-full px-6">
+                <Button type="submit" disabled={saving || (dataLocked && !changing)} className="rounded-full px-6">
                     {saving ? "Menyimpan…" : "Simpan perubahan"}
                 </Button>
             </SheetFooter>
@@ -348,9 +359,13 @@ function EditForm({
             <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>Tetapkan sebagai Diterima?</AlertDialogTitle>
+                        <AlertDialogTitle>Ubah status ke {statusLabel[status]}?</AlertDialogTitle>
                         <AlertDialogDescription>
-                            Setelah disimpan, status {recipient.fullName} tidak bisa diubah lagi. Data pendaftar dan bantuan masih bisa diedit.
+                            {status === "DITOLAK"
+                                ? `Setelah disimpan, pendaftaran ${recipient.fullName} yang ditolak tidak bisa diubah lagi, termasuk datanya.`
+                                : status === "DITERIMA"
+                                    ? `Setelah disimpan, data dan bantuan ${recipient.fullName} tidak bisa diubah lagi dan status hanya bisa dinaikkan ke Diproses. Pastikan bantuan, nomor urut, jadwal, dan lokasi sudah benar.`
+                                    : `Setelah disimpan, pendaftaran ${recipient.fullName} sudah final dan tidak bisa diubah lagi.`}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

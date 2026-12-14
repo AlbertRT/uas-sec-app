@@ -6,25 +6,22 @@ type StepState = "done" | "current" | "todo" | "success" | "rejected";
 type Step = { title: string; desc: string; state: StepState };
 
 function buildSteps(status: Status): Step[] {
-    const base = [
-        { title: "Pendaftaran terkirim", desc: "Data Anda sudah kami terima." },
-        { title: "Dalam pengecekan", desc: "Petugas memeriksa kelengkapan dan kecocokan data Anda." },
-        { title: "Diproses", desc: "Data Anda sedang diproses oleh petugas." },
+    const steps: Step[] = [{ title: "Pendaftaran terkirim", desc: "Data Anda sudah kami terima.", state: "done" }];
+    const checking = { title: "Dalam pengecekan", desc: "Petugas memeriksa kelengkapan dan kecocokan data Anda." };
+
+    if (status === "DITOLAK") {
+        steps.push({ ...checking, state: "done" });
+        steps.push({ title: "Ditolak", desc: "Pendaftaran Anda belum dapat diterima.", state: "rejected" });
+        return steps;
+    }
+
+    const stages = [
+        checking,
+        { title: "Diterima", desc: "Pendaftaran Anda disetujui. Lihat bantuan Anda di bawah." },
+        { title: "Diproses", desc: "Bantuan Anda sedang diproses oleh petugas." },
     ];
-    const current = status === "DALAM_PENGECEKAN" ? 1 : status === "DIPROSES" ? 2 : 3;
-
-    const steps: Step[] = base.map((s, i) => ({
-        ...s,
-        state: i < current ? "done" : i === current ? "current" : "todo",
-    }));
-
-    steps.push(
-        status === "DITOLAK"
-            ? { title: "Ditolak", desc: "Pendaftaran Anda belum dapat diterima.", state: "rejected" }
-            : status === "DITERIMA"
-                ? { title: "Diterima", desc: "Pendaftaran Anda disetujui. Lihat bantuan Anda di bawah.", state: "success" }
-                : { title: "Hasil", desc: "Hasil akan diumumkan di halaman ini.", state: "todo" },
-    );
+    const current = status === "DALAM_PENGECEKAN" ? 0 : status === "DITERIMA" ? 1 : 2;
+    stages.forEach((st, i) => steps.push({ ...st, state: i < current ? "done" : i === current ? "current" : "todo" }));
     return steps;
 }
 

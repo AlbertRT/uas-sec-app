@@ -9,6 +9,7 @@ import { createSession, destroySession, getCurrentAdmin } from "@/lib/session";
 import { clearFailures, isLocked, recordFailure } from "@/lib/rate-limit";
 import type { AidKind, Status } from "@/lib/labels";
 import { validateRecipientEdit } from "@/lib/registration";
+import { canChangeStatus, hasAid, STATUS_LEVEL } from "@/lib/status-flow";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -96,8 +97,8 @@ export async function updateRecipient(input: RecipientUpdate): Promise<ActionRes
         return { ok: false, error: "Data pendaftar belum lengkap atau tidak valid." };
     }
 
-    // Bantuan hanya berlaku untuk status DITERIMA.
-    const aids = status === "DITERIMA" && Array.isArray(input.aids) ? input.aids : [];
+    // Bantuan hanya berlaku untuk status DITERIMA dan DIPROSES.
+    const aids = hasAid(status) && Array.isArray(input.aids) ? input.aids : [];
     const seen = new Set<string>();
     for (const a of aids) {
         if (!AID_TYPES.includes(a.type) || seen.has(a.type)) return { ok: false, error: "Jenis bantuan tidak valid." };
@@ -117,34 +118,56 @@ export async function updateRecipient(input: RecipientUpdate): Promise<ActionRes
     }
 
     const result = await prisma.$transaction(async (tx) => {
-        // DITERIMA bersifat final. Syarat "status bukan DITERIMA" ada di WHERE, jadi pengecekan
-        // dan update terjadi dalam satu query (aman walau dua admin menyimpan bersamaan).
-        const res = await tx.recipient.updateMany({
-            where: { id, ...(status !== "DITERIMA" ? { status: { not: "DITERIMA" as const } } : {}) },
-            data: { ...personal, status },
-        });
-        if (res.count === 0) {
-            const exists = await tx.recipient.findUnique({ where: { id }, select: { id: true } });
+        const current = await tx.recipient.findUnique({ where: { id }, select: { status: true } });
+        if (!current) return { ok: false, error: "Data pendaftar tidak ditemukan." } as const;
+        const from = current.status as Status;
+
+        // 1) Alur status: hanya tetap atau naik satu tahap, dan DITOLAK final.
+        if (!canChangeStatus(from, status)) {
             return {
                 ok: false,
-                error: exists ? "Status Diterima tidak bisa diubah lagi." : "Data pendaftar tidak ditemukan.",
+                error:
+                    from === "DITOLAK"
+                        ? "Pendaftaran yang ditolak tidak bisa diubah lagi."
+                        : STATUS_LEVEL[status] < STATUS_LEVEL[from]
+                            ? "Status tidak bisa dikembalikan ke tahap sebelumnya."
+                            : "Status hanya bisa naik satu tahap sekali jalan.",
             } as const;
         }
 
-        // Lepas bantuan yang tidak dipilih lagi, lalu simpan sisanya.
-        await tx.aid.deleteMany({ where: { recipientId: id, type: { notIn: aids.map((a) => a.type) } } });
-        for (const a of aids) {
-            const data = {
-                description: a.type === "LAINNYA" ? a.description!.trim() : null,
-                queueNumber: a.queueNumber,
-                pickupDate: a.pickupDate ? new Date(`${a.pickupDate}T00:00:00+07:00`) : null,
-                pickupLocation: a.pickupLocation.trim() || null,
-            };
-            await tx.aid.upsert({
-                where: { recipientId_type: { recipientId: id, type: a.type } },
-                update: data,
-                create: { recipientId: id, type: a.type, ...data },
-            });
+        // 2) Data (nama, ponsel, alamat, bantuan) hanya boleh diubah selama DALAM_PENGECEKAN.
+        //    Pada status lain yang tersisa cuma menaikkan status (DITERIMA ke DIPROSES).
+        const dataEditable = from === "DALAM_PENGECEKAN";
+        if (!dataEditable && status === from) {
+            return { ok: false, error: "Data pendaftar dengan status ini tidak bisa diubah lagi." } as const;
+        }
+
+        // Compare-and-set: update hanya jika status di DB masih sama dengan yang barusan dibaca,
+        // jadi aman walau dua admin menyimpan bersamaan atau action dipanggil langsung.
+        const res = await tx.recipient.updateMany({
+            where: { id, status: from },
+            data: dataEditable ? { ...personal, status } : { status },
+        });
+        if (res.count === 0) {
+            return { ok: false, error: "Data baru saja diubah admin lain. Muat ulang halaman lalu coba lagi." } as const;
+        }
+
+        if (dataEditable) {
+            // Lepas bantuan yang tidak dipilih lagi, lalu simpan sisanya.
+            await tx.aid.deleteMany({ where: { recipientId: id, type: { notIn: aids.map((a) => a.type) } } });
+            for (const a of aids) {
+                const data = {
+                    description: a.type === "LAINNYA" ? a.description!.trim() : null,
+                    queueNumber: a.queueNumber,
+                    pickupDate: a.pickupDate ? new Date(`${a.pickupDate}T00:00:00+07:00`) : null,
+                    pickupLocation: a.pickupLocation.trim() || null,
+                };
+                await tx.aid.upsert({
+                    where: { recipientId_type: { recipientId: id, type: a.type } },
+                    update: data,
+                    create: { recipientId: id, type: a.type, ...data },
+                });
+            }
         }
         return { ok: true } as const;
     });
